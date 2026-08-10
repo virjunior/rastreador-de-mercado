@@ -35,8 +35,8 @@ ganharia justamente onde o Telegram é ruim: tabela e gráfico.
 | 11b | Quiz do dia: uma pergunta por dia + `/quiz` sob demanda | ✅ pronto |
 | 11c | Devolutiva 24h depois, lendo `checagens` | ✅ pronto |
 | 11d | Placar do aluno × programa × mercado | ✅ pronto |
-| 11e | Currículo: as 5 aulas roteirizadas | pendente |
-| 11f | Carteira de papel, com a taxa descontada | pendente |
+| 11e | Currículo: as 5 aulas roteirizadas | ✅ pronto |
+| 11f | Carteira de papel, com a taxa descontada | ✅ pronto |
 
 ### Duas coisas que a 11b revelou (10/08/2026)
 
@@ -166,6 +166,27 @@ aprendizado realmente acontece, não precisam de IA. Se um dia quiser IA, ela
 entra por cima sem refazer nada.
 
 ---
+
+## As aulas não são genéricas — e é isso que as torna boas
+
+O currículo ficou em `professor/curriculo.py`, e o que ele ensina em cada nível
+é **número medido neste projeto**, não conteúdo de manual:
+
+| Aula | O que ancora |
+|---|---|
+| 1 | as medianas de movimento: 0,4% em 1h, 2% em 24h, 6% em 7d |
+| 2 | a EMA foi **desligada** — acertou 50,7% e depois 45,0% |
+| 3 | o MACD é lido ao contrário porque errava de forma consistente |
+| 4 | as regras acertam mais e perdem mais dinheiro: −0,008% a −0,128% |
+| 5 | a moeda com +1075% etiquetada "risco baixo", e o piso de ±150% |
+
+A aula 4 é a que interessa: ela conta que a taxa de acerto subiu e o dinheiro
+piorou, usando o `backtest_v3.csv` desta pasta. Isso não está em curso nenhum,
+porque quase nenhum curso mede a própria expectativa.
+
+Cada aula fecha com um alerta real das últimas 24h, quando existe um. Sem
+alerta recente, a aula sai igual — só sem o exemplo. Conceito preso a um
+exemplo inventado ensina menos que conceito sozinho.
 
 ## Arquivos previstos nesta pasta
 

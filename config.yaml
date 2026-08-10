@@ -248,3 +248,15 @@ professor:
   placar:
     ativo: true
     dias: 7
+
+  # Carteira de papel: dinheiro de mentira, taxa de verdade.
+  # E a unica parte do professor que fala com a corretora - comprar a preco
+  # defasado ensinaria errado justo onde a licao e sobre dinheiro.
+  carteira:
+    ativo: true
+    saldo_inicial: 1000
+    # Por lado. 0,05 na entrada mais 0,05 na saida = os ~0,1% de ida e volta
+    # que o backtest mostrou serem maiores que o resultado medio por operacao.
+    taxa_pct: 0.05
+    moeda_base: USDT           # /comprar 200 TRX vira TRX/USDT
+    simbolo_moeda: "$"         # os precos da Binance sao em dolar, nao em real

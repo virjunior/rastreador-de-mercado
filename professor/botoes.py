@@ -13,6 +13,7 @@ from __future__ import annotations
 from professor import banco
 
 PREFIXO_PALPITE = "palpite"
+PREFIXO_AULA = "aula"
 
 # Texto do botao, escrito como a pergunta e feita: "mais alto ou mais baixo?"
 ROTULO = {
@@ -38,3 +39,22 @@ def ler_palpite(dado: str) -> tuple[int, str] | None:
     if partes[2] not in banco.PALPITES:
         return None
     return int(partes[1]), partes[2]
+
+
+def botao_proxima_aula(numero_lido: int) -> list[tuple[str, str]]:
+    """O botao que fecha uma aula e destrava a seguinte.
+
+    Leva o numero da aula LIDA, nao o proximo: assim reapertar o botao de uma
+    aula antiga nao empurra o aluno para frente duas vezes.
+    """
+    return [("Entendi — próxima aula", f"{PREFIXO_AULA}:{numero_lido}:proxima")]
+
+
+def ler_aula(dado: str) -> int | None:
+    """Numero da aula que o botao fecha, ou None se o botao nao for de aula."""
+    partes = dado.split(":")
+    if len(partes) != 3 or partes[0] != PREFIXO_AULA or not partes[1].isdigit():
+        return None
+    if partes[2] != "proxima":
+        return None
+    return int(partes[1])

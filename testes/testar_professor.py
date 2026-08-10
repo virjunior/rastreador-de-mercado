@@ -18,7 +18,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from professor import banco, botoes, devolutiva, escuta, placar, quiz  # noqa: E402
+from professor import (  # noqa: E402
+    banco, botoes, carteira, curriculo, devolutiva, escuta, placar, precos, quiz,
+)
 from professor import telegram as conversa  # noqa: E402
 from rastreador.alertas import telegram as telegram_rastreador  # noqa: E402
 from rastreador.historico import banco as banco_rastreador  # noqa: E402
@@ -43,6 +45,10 @@ CONFIG = {
         },
         "devolutiva": {"ativo": True, "maximo_por_rodada": 5},
         "placar": {"ativo": True, "dias": 7},
+        "carteira": {
+            "ativo": True, "saldo_inicial": 1000.0, "taxa_pct": 0.05,
+            "moeda_base": "USDT", "simbolo_moeda": "$",
+        },
     },
 }
 
@@ -824,6 +830,255 @@ def testar_comando_placar() -> None:
         conexao.close()
 
 
+def testar_curriculo() -> None:
+    titulo("as cinco aulas")
+    conexao = preparar_banco()
+    try:
+        checar("comeca no nivel 1", curriculo.nivel(conexao), 1)
+        checar("sao cinco", curriculo.TOTAL, 5)
+        checar("nenhuma aula vazia",
+               all(len(a.corpo) > 400 for a in curriculo.AULAS))
+
+        texto = curriculo.texto(conexao, 1)
+        checar("aula 1 se identifica", "Aula 1 de 5" in texto)
+        checar("aula 1 traz os numeros medidos aqui", "0,4%" in texto)
+        checar("aula 2 conta que a EMA foi desligada",
+               "desligada" in curriculo.texto(conexao, 2))
+        checar("aula 3 explica o MACD invertido",
+               "ao contrário" in curriculo.texto(conexao, 3))
+        checar("aula 4 mostra o movimento medio negativo",
+               "−0,008%" in curriculo.texto(conexao, 4))
+        checar("aula 5 fecha com a licao central",
+               "expectativa negativa" in curriculo.texto(conexao, 5))
+        checar("aula que nao existe devolve None",
+               curriculo.texto(conexao, 9), None)
+
+        checar("sem alerta recente a aula sai sem exemplo",
+               "No seu caso" not in texto)
+        gravar_sinal(conexao, "TRX/USDT", banco._agora() - timedelta(hours=2))
+        checar("com alerta recente, a aula ancora no caso real",
+               "No seu caso" in curriculo.texto(conexao, 1))
+
+        for esperado in (2, 3, 4, 5):
+            checar(f"avanca para {esperado}", curriculo.avancar(conexao), esperado)
+        checar("nao passa da ultima", curriculo.avancar(conexao), 5)
+        checar("e sabe que terminou", curriculo.concluiu(conexao), True)
+
+        indice = curriculo.indice(conexao)
+        checar("indice lista as cinco", indice.count("<b>"), 7)  # titulo + 5 + /aula
+        checar("indice marca as concluidas", "✅" in indice)
+    finally:
+        conexao.close()
+
+
+def testar_avanco_pelo_botao() -> None:
+    titulo("botao de fim de aula")
+    conexao = preparar_banco()
+    try:
+        with TelegramFalso([frase_bruta(70, "/aula")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        parametros = falso.parametros("sendMessage")
+        checar("/aula manda a aula 1", "Aula 1 de 5" in parametros.get("text", ""))
+        checar("com o botao de avancar", "reply_markup" in parametros)
+        checar("o botao leva o numero da aula lida",
+               "aula:1:proxima" in parametros["reply_markup"])
+
+        with TelegramFalso([clique_bruto(71, "aula:1:proxima")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        checar("o clique destrava a 2", curriculo.nivel(conexao), 2)
+        checar("e ja manda a aula seguinte",
+               "Aula 2 de 5" in falso.parametros("sendMessage").get("text", ""))
+
+        # reapertar o botao da aula 1 nao pode empurrar de novo
+        with TelegramFalso([clique_bruto(72, "aula:1:proxima")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        checar("botao de aula ja fechada nao avanca", curriculo.nivel(conexao), 2)
+        checar("e avisa", "já tinha fechado"
+               in falso.parametros("answerCallbackQuery").get("text", ""))
+
+        for numero in (2, 3, 4):
+            with TelegramFalso([clique_bruto(80 + numero, f"aula:{numero}:proxima")]):
+                escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        checar("chegou na ultima", curriculo.nivel(conexao), 5)
+
+        with TelegramFalso([frase_bruta(90, "/aula")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        checar("a ultima aula nao tem botao de proxima",
+               "reply_markup" not in falso.parametros("sendMessage"))
+
+        with TelegramFalso([clique_bruto(91, "aula:5:proxima")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        checar("fechar a ultima anuncia o fim do curso",
+               "terminou as cinco aulas" in falso.parametros("sendMessage").get("text", ""))
+    finally:
+        conexao.close()
+
+
+def testar_carteira() -> None:
+    titulo("carteira de papel: a taxa e cobrada")
+    conexao = preparar_banco()
+    try:
+        checar("comeca com o saldo do config",
+               carteira.saldo(conexao, CONFIG), 1000.0)
+        checar("e sem posicao", carteira.abertas(conexao), [])
+
+        posicao = carteira.comprar(conexao, CONFIG, "TRX/USDT", 200.0, 0.50)
+        checar("comprou", posicao.valor, 200.0)
+        checar("o dinheiro saiu do livre",
+               carteira.saldo(conexao, CONFIG), 800.0)
+
+        # +1% de 200 = 2,00 bruto; taxa = 200 * 0,05% * 2 = 0,20
+        variacao, liquido = posicao.resultado(0.505)
+        checar("variacao bruta", round(variacao, 4), 1.0)
+        checar("liquido ja sem as duas pontas da taxa", round(liquido, 4), 1.80)
+
+        # movimento menor que a taxa: acerta a direcao e perde dinheiro
+        _, quase = posicao.resultado(0.5005)
+        checar("subida de 0,1% vira prejuizo por causa da taxa", quase < 0, True)
+
+        try:
+            carteira.comprar(conexao, CONFIG, "TRX/USDT", 100.0, 0.50)
+            checar("nao deixa comprar o mesmo duas vezes", False)
+        except carteira.ErroDaCarteira:
+            checar("nao deixa comprar o mesmo duas vezes", True)
+
+        try:
+            carteira.comprar(conexao, CONFIG, "BTC/USDT", 5000.0, 100.0)
+            checar("nao deixa gastar o que nao tem", False)
+        except carteira.ErroDaCarteira as erro:
+            checar("nao deixa gastar o que nao tem", True)
+            checar("e diz quanto ha livre", "800" in str(erro))
+
+        try:
+            carteira.comprar(conexao, CONFIG, "ETH/USDT", -5.0, 100.0)
+            checar("recusa valor negativo", False)
+        except carteira.ErroDaCarteira:
+            checar("recusa valor negativo", True)
+
+        _, variacao, liquido = carteira.vender(conexao, CONFIG, "TRX/USDT", 0.505)
+        checar("vendeu com o mesmo resultado", round(liquido, 4), 1.80)
+        checar("a posicao fechou", carteira.abertas(conexao), [])
+        checar("o dinheiro voltou com o lucro liquido",
+               round(carteira.saldo(conexao, CONFIG), 4), 1001.80)
+
+        try:
+            carteira.vender(conexao, CONFIG, "TRX/USDT", 0.50)
+            checar("nao vende o que nao tem", False)
+        except carteira.ErroDaCarteira:
+            checar("nao vende o que nao tem", True)
+    finally:
+        conexao.close()
+
+
+def testar_textos_da_carteira() -> None:
+    titulo("o que a carteira diz")
+    conexao = preparar_banco()
+    try:
+        posicao = carteira.comprar(conexao, CONFIG, "TRX/USDT", 200.0, 0.50)
+        compra = carteira.texto_compra(posicao, CONFIG, carteira.saldo(conexao, CONFIG))
+        checar("a compra mostra a taxa cobrada", "0.10" in compra)
+        checar("e quanto precisa subir so para empatar", "0.10%" in compra)
+
+        # subiu 0,05%: ganho bruto menor que a taxa
+        variacao, liquido = posicao.resultado(0.50025)
+        venda = carteira.texto_venda(posicao, variacao, liquido, CONFIG, 0.50025)
+        checar("preco subiu e o resultado foi negativo", liquido < 0, True)
+        checar("o texto diz isso com todas as letras",
+               "preço subiu e você perdeu dinheiro" in venda)
+        checar("e liga com o achado do backtest", "backtest" in venda)
+        checar("perda nao recebe o aviso de confianca falsa",
+               "dinheiro de mentira" not in venda)
+
+        # lucro de verdade: o aviso de confianca falsa aparece
+        variacao, liquido = posicao.resultado(0.60)
+        ganho = carteira.texto_venda(posicao, variacao, liquido, CONFIG, 0.60)
+        checar("lucro recebe o aviso de confianca falsa",
+               "dinheiro de mentira" in ganho)
+
+        aberta = carteira.texto_carteira(conexao, CONFIG, {"TRX/USDT": 0.60})
+        checar("mostra a posicao aberta", "TRX/USDT" in aberta)
+        checar("com o resultado em aberto", "+20.00%" in aberta)
+        checar("ganhando, avisa da confianca falsa",
+               "dinheiro de mentira" in aberta)
+
+        perdendo = carteira.texto_carteira(conexao, CONFIG, {"TRX/USDT": 0.40})
+        checar("perdendo, nao repete o aviso",
+               "dinheiro de mentira" not in perdendo)
+
+        sem_cotacao = carteira.texto_carteira(conexao, CONFIG, {})
+        checar("sem cotacao, mostra a posicao assim mesmo",
+               "sem cotação agora" in sem_cotacao)
+    finally:
+        conexao.close()
+
+    conexao = preparar_banco()
+    try:
+        vazia = carteira.texto_carteira(conexao, CONFIG, {})
+        checar("carteira vazia ensina o comando", "/comprar 200 TRX" in vazia)
+    finally:
+        conexao.close()
+
+
+def testar_comandos_da_carteira() -> None:
+    titulo("comandos da carteira")
+    conexao = preparar_banco()
+    original = precos.agora
+    precos.agora = lambda ativo, config: 0.50
+    try:
+        with TelegramFalso([frase_bruta(100, "/comprar 200 trx")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        checar("minusculo vira o par completo",
+               carteira.posicao_de(conexao, "TRX/USDT") is not None)
+        checar("confirma a compra",
+               "Comprado" in falso.parametros("sendMessage").get("text", ""))
+
+        with TelegramFalso([frase_bruta(101, "/comprar")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        checar("sem argumento, ensina o formato",
+               "/comprar 200 TRX" in falso.parametros("sendMessage").get("text", ""))
+
+        with TelegramFalso([frase_bruta(102, "/comprar muito TRX")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        checar("valor que nao e numero nao quebra",
+               "/comprar 200 TRX" in falso.parametros("sendMessage").get("text", ""))
+
+        with TelegramFalso([frase_bruta(103, "/vender BTC")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        checar("vender o que nao tem avisa",
+               "não tem BTC/USDT" in falso.parametros("sendMessage").get("text", ""))
+
+        with TelegramFalso([frase_bruta(104, "/carteira")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        checar("/carteira responde",
+               "carteira de papel" in falso.parametros("sendMessage").get("text", ""))
+
+        with TelegramFalso([frase_bruta(105, "/vender TRX")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        checar("vendeu", carteira.posicao_de(conexao, "TRX/USDT"), None)
+        checar("confirma a venda",
+               "Vendido" in falso.parametros("sendMessage").get("text", ""))
+    finally:
+        precos.agora = original
+        conexao.close()
+
+    # corretora fora do ar: a compra nao pode acontecer pela metade
+    conexao = preparar_banco()
+    def estoura(ativo, config):
+        raise precos.SemPreco(ativo)
+    precos.agora = estoura
+    try:
+        with TelegramFalso([frase_bruta(110, "/comprar 200 TRX")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        checar("sem cotacao, nada e comprado", carteira.abertas(conexao), [])
+        checar("e o saldo continua intacto",
+               carteira.saldo(conexao, CONFIG), 1000.0)
+        checar("com o motivo na tela",
+               "não foi feita" in falso.parametros("sendMessage").get("text", ""))
+    finally:
+        precos.agora = original
+        conexao.close()
+
+
 def main() -> int:
     preparar_saida()
     testar_teclado()
@@ -846,6 +1101,11 @@ def main() -> int:
     testar_texto_do_placar()
     testar_placar_semanal()
     testar_comando_placar()
+    testar_curriculo()
+    testar_avanco_pelo_botao()
+    testar_carteira()
+    testar_textos_da_carteira()
+    testar_comandos_da_carteira()
     return resultado()
 
 

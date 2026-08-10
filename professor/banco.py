@@ -43,6 +43,21 @@ CREATE TABLE IF NOT EXISTS palpites (
 -- Uma pergunta por alerta. NULL nao colide com NULL no SQLite, entao as
 -- perguntas de teste (sem alerta) podem existir varias.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_palpites_alerta ON palpites (alerta_id);
+
+-- Carteira de papel: compra de mentira, taxa de verdade.
+CREATE TABLE IF NOT EXISTS operacoes (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    ativo         TEXT    NOT NULL,
+    valor         REAL    NOT NULL,   -- quanto foi posto na operacao
+    preco_entrada REAL    NOT NULL,
+    momento       TEXT    NOT NULL,
+    preco_saida   REAL,               -- NULL enquanto estiver aberta
+    momento_saida TEXT,
+    taxa_pct      REAL    NOT NULL    -- por lado, cobrada na entrada e na saida
+);
+
+CREATE INDEX IF NOT EXISTS idx_operacoes_abertas
+    ON operacoes (preco_saida, ativo);
 """
 
 

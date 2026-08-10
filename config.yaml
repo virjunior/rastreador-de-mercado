@@ -1,0 +1,203 @@
+# ============================================================
+#  RASTREADOR DE MERCADO — configuracao
+#  Tudo que muda o comportamento do programa esta aqui.
+#  Voce nao precisa mexer no codigo Python para ajustar nada.
+#  Segredos (token do Telegram) ficam no arquivo .env, nunca aqui.
+# ============================================================
+
+geral:
+  fuso_horario: America/Sao_Paulo
+  # De quanto em quanto tempo o modo continuo (rodar.bat) faz uma rodada
+  intervalo_minutos: 15
+  # A busca por moedas novas e mais lenta e o CoinGecko gratuito nao aguenta
+  # o ritmo acima, entao ela acontece so de tempos em tempos
+  descoberta_a_cada_minutos: 60
+  # Grava um log de cada execucao em logs/
+  log_nivel: INFO
+
+
+# ------------------------------------------------------------
+#  1. O QUE MONITORAR
+# ------------------------------------------------------------
+ativos:
+
+  cripto:
+    ativo: true
+    exchange: binance          # ccxt: binance, kraken, coinbase, okx...
+    # Moedas sempre monitoradas. BTC e ETH ficam aqui porque servem de
+    # termometro do mercado inteiro, nao porque sao carteira de alguem.
+    lista:
+      - BTC/USDT
+      - ETH/USDT
+    # Alem da lista acima, o programa escolhe sozinho as N maiores por
+    # volume em 24h. E daqui que vem a maior parte da analise. (0 desliga)
+    top_por_volume: 25
+    timeframe: 1h              # tamanho do candle usado nos indicadores
+    candles: 200               # historico buscado por ativo
+
+  acoes_br:
+    # Desligado: sem carteira montada, acao individual so gera ruido.
+    # Para ligar, mude para true e preencha a lista (sufixo .SA = B3,
+    # fonte Yahoo Finance, cotacao com ~15 min de atraso).
+    ativo: false
+    lista: []
+    timeframe: 1d
+    candles: 200
+
+  indices:
+    # Pano de fundo macro: entram no relatorio e no contexto do alerta,
+    # mas nao geram alerta de compra ou venda por conta propria.
+    ativo: true
+    lista:
+      - "^BVSP"                # Ibovespa
+      - "BRL=X"                # Dolar / Real
+      - "^GSPC"                # S&P 500
+    timeframe: 1d
+    candles: 200
+
+
+# ------------------------------------------------------------
+#  2. SENTIMENTO DE MERCADO
+# ------------------------------------------------------------
+sentimento:
+  medo_ganancia:
+    ativo: true
+    fonte: alternative.me      # gratis, sem chave de API
+    # Avisa quando o indice entra em extremo
+    alerta_abaixo_de: 20       # medo extremo  (historicamente, zona de compra)
+    alerta_acima_de: 80        # ganancia extrema (zona de cautela)
+    # Usa o indice como filtro dos sinais de compra/venda
+    usar_como_filtro: false
+
+
+# ------------------------------------------------------------
+#  3. REGRAS DE SINAL
+#  Cada regra devolve de -1 (baixa) a +1 (alta).
+#  O score final e a media ponderada pelos pesos abaixo.
+# ------------------------------------------------------------
+sinais:
+
+  # Pesos revistos em 09/08/2026 com o backtest de 2 anos dividido ao meio:
+  # o primeiro ano para achar o padrao, o segundo para testar se ele se repete.
+  #   RSI      acertou 53,0% e 50,7% (1h) - o unico certo nas duas metades
+  #   MACD     acertou 46,9% e 46,4% - errado, mas errado de forma consistente
+  #   EMA      50,7% e depois 45,0% - inverteu de lado, era sorte
+  #   variacao quase nunca chega a nota forte; nao deu para validar
+  pesos:
+    rsi: 0.60
+    macd: 0.30
+    ema: 0.25                  # ignorado: ema.ativo esta false
+    variacao: 0.10
+
+  limiar_alta: 0.20            # score acima disso => alerta de ALTA
+  limiar_baixa: -0.20          # score abaixo disso => alerta de BAIXA
+
+  rsi:
+    ativo: true
+    periodo: 14
+    sobrevendido: 30           # abaixo disso o ativo esta "barato"
+    sobrecomprado: 70          # acima disso esta "caro"
+
+  macd:
+    ativo: true
+    # Lido ao contrario de proposito: no backtest o MACD apontou o lado errado
+    # em 53% dos casos, nas duas metades do periodo. Invertido, ele acerta.
+    inverter: true
+    media_rapida: 12
+    media_lenta: 26
+    linha_sinal: 9
+
+  ema:
+    ativo: false               # ruido: acertou 50,7% e depois 45,0%
+    curta: 21
+    longa: 50                  # cruzamento curta x longa
+
+  variacao:
+    ativo: true
+    janela_horas: 1
+    pct_alta: 5.0              # subiu mais que isso na janela
+    pct_baixa: -5.0            # caiu mais que isso na janela
+
+
+# ------------------------------------------------------------
+#  4. DESCOBERTA DE MOEDAS NOVAS  (com nota de risco)
+#  AVISO: moeda nova e o terreno de golpes e rug pull.
+#  A nota de risco reduz a chance de cair em um, nao elimina.
+# ------------------------------------------------------------
+descoberta:
+  ativo: true
+  fonte: coingecko             # gratis, sem chave de API
+  max_por_rodada: 5            # no maximo N moedas novas por alerta
+
+  filtros:
+    market_cap_min_usd: 1000000
+    market_cap_max_usd: 500000000    # acima disso ja nao e "nova"
+    volume_24h_min_usd: 500000       # liquidez minima para conseguir vender
+    idade_minima_dias: 14            # descarta lancamento de ontem
+    exchanges_minimas: 3             # listada em poucos lugares = risco alto
+    variacao_7d_min_pct: 20.0        # so o que ja esta em movimento
+
+  # Nota de risco de 0 (seguro) a 100 (muito arriscado).
+  # Os pesos abaixo somam 100 e definem quanto cada fator conta.
+  risco:
+    peso_liquidez: 30          # volume 24h em relacao ao market cap
+    peso_idade: 20             # quanto mais nova, mais arriscada
+    peso_market_cap: 20        # quanto menor, mais facil de manipular
+    peso_distribuicao: 15      # numero de exchanges e pares
+    peso_volatilidade: 15      # oscilacao dos ultimos 7 dias
+    # 55 e nao 70: com o piso de risco em +/-150% de variacao em 7 dias, este
+    # corte deixa passar so a moeda que ainda esta comecando a subir. Em 09/08
+    # as cinco descobertas tinham subido de 202% a 1075% - todas topo.
+    nota_maxima_para_alertar: 55
+
+
+# ------------------------------------------------------------
+#  5. ALERTAS
+# ------------------------------------------------------------
+alertas:
+  telegram:
+    ativo: true
+    # TELEGRAM_TOKEN e TELEGRAM_CHAT_ID ficam no arquivo .env
+    # Teto de mensagens por rodada, para o celular nao apitar sem parar
+    maximo_por_rodada: 10
+    # Alerta parado na fila ha mais que isso nao e enviado: o preco ja mudou
+    idade_maxima_horas: 12
+
+  # Nao repete o mesmo ativo + mesmo tipo de sinal dentro desse prazo
+  cooldown_horas: 6
+  maximo_por_dia: 20
+
+  silencio_noturno:
+    ativo: true
+    inicio: "23:00"
+    fim: "07:00"
+    # Alertas gerados no silencio sao guardados e enviados no fim dele
+    acumular: true
+
+
+# ------------------------------------------------------------
+#  6. HISTORICO E PLACAR SEMANAL
+#  Todo alerta enviado e guardado e conferido depois,
+#  para voce saber quais regras funcionam de verdade.
+# ------------------------------------------------------------
+historico:
+  banco: dados/rastreador.db
+  # Momentos em que o preco do alerta e conferido (em horas)
+  checagens_horas: [1, 24, 168]
+  # Variacao menor que isso conta como "neutro", nem acerto nem erro.
+  # Um valor por janela: o preco anda 0,4% numa hora e 6% em sete dias
+  # (medianas do backtest de 2 anos). Com 1% para tudo, 80% das checagens
+  # de 1h viravam neutro e o placar dessa janela nao dizia nada.
+  faixa_neutra_pct:
+    1: 0.4
+    24: 2.0
+    168: 6.0
+
+  relatorio_semanal:
+    ativo: true
+    dia: domingo
+    hora: "18:00"
+    pasta_csv: relatorios
+    # Alem do total, quebra o placar por tipo de sinal e por ativo
+    detalhar_por_sinal: true
+    detalhar_por_ativo: true

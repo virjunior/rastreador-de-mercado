@@ -1,0 +1,12 @@
+# Rastreador de Mercado - dependencias
+# Instalacao (etapa 2):  pip install -r requirements.txt
+# Todas as bibliotecas abaixo sao gratuitas e de licenca permissiva (MIT/BSD/Apache).
+
+ccxt>=4.4.0          # dados de precos de qualquer exchange de cripto (MIT)
+pandas>=2.2.0        # manipulacao das series de precos (BSD)
+# Os indicadores (RSI, MACD, EMA) sao calculados em rastreador/indicadores.py
+# com pandas puro - nao ha dependencia de biblioteca de analise tecnica.
+yfinance>=0.2.55     # acoes da B3, dolar e indices (Apache 2.0)
+requests>=2.32.0     # chamadas HTTP: CoinGecko, medo e ganancia, Telegram (Apache 2.0)
+PyYAML>=6.0          # leitura do config.yaml (MIT)
+python-dotenv>=1.0.0 # leitura do .env com o token do Telegram (BSD)

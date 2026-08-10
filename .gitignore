@@ -1,0 +1,27 @@
+# Segredos
+.env
+
+# Dados gerados pelo programa
+dados/*.db
+dados/*.db-journal
+dados/alertas.txt
+dados/cache_coingecko.json
+relatorios/*.csv
+logs/
+
+# CSVs de backtest: pesam megabytes e sao refeitos com
+#   .venv\Scripts\python.exe scripts\backtest.py --top 10
+dados/*.csv
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Windows / editores
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

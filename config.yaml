@@ -221,7 +221,9 @@ professor:
     # historico.checagens_horas, senao nunca havera resultado para comparar.
     janela_horas: 24
     # Alerta mais velho que isso nao vira pergunta: o preco ja andou e o
-    # palpite seria sobre um numero que nao existe mais.
+    # palpite seria sobre um numero que nao existe mais. Em 10/08 a experiencia
+    # de subir para 24 mostrou o problema: com alerta de 19,9h, a janela de 24h
+    # ja estava 83% vencida - palpite sem valor nenhum no placar do aluno.
     idade_maxima_horas: 12
     # Mostrar em que lado o programa apostou.
     # ATENCAO: mostrar ancora a resposta - da para so copiar o programa, e ai
@@ -229,3 +231,9 @@ professor:
     # comparacao com o programa foi o desenho combinado; desligue se quiser a
     # medida limpa.
     mostrar_aposta_do_programa: true
+
+  # A volta do quiz: o que o preco fez na janela e o que dava para aprender.
+  # Nao busca preco nenhum - le o que a conferencia do rastreador ja gravou.
+  devolutiva:
+    ativo: true
+    maximo_por_rodada: 5

@@ -23,7 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from professor import banco, escuta, quiz  # noqa: E402
+from professor import banco, devolutiva, escuta, quiz  # noqa: E402
 from professor import telegram as conversa  # noqa: E402
 from professor.config import carregar_segredos  # noqa: E402
 from rastreador.config import carregar, configurar_log  # noqa: E402
@@ -66,6 +66,19 @@ def _quiz_do_dia(conexao, segredos, config) -> None:
     print(f"{datetime.now():%H:%M:%S}  quiz do dia enviado (pergunta #{palpite_id})")
 
 
+def _resultados(conexao, segredos, config) -> None:
+    """Devolve o resultado dos palpites cuja janela ja foi conferida.
+
+    Quem confere e o rastreador, na rodada dele. Aqui so se le o que ele
+    gravou - por isso pode rodar em toda volta sem pesar.
+    """
+    quantos = devolutiva.entregar_pendentes(
+        conexao, segredos.token, segredos.chat_id, config
+    )
+    if quantos:
+        print(f"{datetime.now():%H:%M:%S}  {quantos} resultado(s) entregue(s)")
+
+
 def main() -> int:
     args = argumentos()
     config = carregar()
@@ -96,6 +109,7 @@ def main() -> int:
             try:
                 quantos = escuta.uma_rodada(conexao, segredos, config, args.espera)
                 _quiz_do_dia(conexao, segredos, config)
+                _resultados(conexao, segredos, config)
             except conversa.ConflitoDeEscuta as erro:
                 print(f"\n!! {erro}")
                 return 1

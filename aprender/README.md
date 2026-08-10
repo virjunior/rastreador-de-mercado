@@ -33,7 +33,7 @@ ganharia justamente onde o Telegram é ruim: tabela e gráfico.
 |---|---|---|
 | 11a | Receber botão: `getUpdates` com offset, tabela `palpites` | ✅ pronto |
 | 11b | Quiz do dia: uma pergunta por dia + `/quiz` sob demanda | ✅ pronto |
-| 11c | Devolutiva 24h depois, lendo `checagens` | pendente |
+| 11c | Devolutiva 24h depois, lendo `checagens` | ✅ pronto |
 | 11d | Placar do aluno × programa | pendente |
 | 11e | Currículo: as 5 aulas roteirizadas | pendente |
 | 11f | Carteira de papel, com a taxa descontada | pendente |
@@ -46,6 +46,12 @@ rastreador **rodando normalmente**, os 15 sinais do dia saíram todos numa
 rodada só, à 01:24; às 21h já fazia 19,7h sem nada cruzar o limiar. O professor
 diz que não tem assunto em vez de inventar pergunta. Se incomodar, os botões
 são `professor.quiz.idade_maxima_horas` e os limiares dos sinais.
+
+**1b. A devolutiva quase ensinou errado.** A primeira versão dizia, num acerto
+de BAIXA, que a taxa "comeria 4% desse ganho" — mas **quem só compra não ganha
+com queda**. Hoje o texto diz que acertar a queda serve para *não* comprar, a
+menos que você já tenha a moeda ou opere vendido. Os testes passavam; o defeito
+só apareceu lendo a mensagem inteira.
 
 **2. Mostrar a aposta do programa ancora a resposta.** A pergunta combinada diz
 em que lado o programa apostou — e daí dá para simplesmente copiar. Se o aluno

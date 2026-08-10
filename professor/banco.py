@@ -138,6 +138,38 @@ def ler(conexao: sqlite3.Connection, palpite_id: int) -> sqlite3.Row | None:
     ).fetchone()
 
 
+def pendentes_de_resultado(conexao: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Palpites respondidos cuja janela ja foi conferida e que ainda nao voltaram.
+
+    A fila e a propria coluna `resultado_enviado`, igual a coluna `enviado` dos
+    alertas: se o envio falhar, ou se estivermos no silencio noturno, o
+    resultado simplesmente sai na volta seguinte.
+
+    Quem nao respondeu fica de fora - devolver resultado de pergunta ignorada e
+    so barulho. Pergunta de teste tambem: sem alerta, nunca havera checagem.
+    """
+    return conexao.execute(
+        """SELECT p.id AS palpite_id, p.palpite, p.janela_horas,
+                  p.momento AS perguntado_em,
+                  a.id AS alerta_id, a.ativo, a.direcao, a.preco,
+                  a.score, a.regra_principal, a.detalhes,
+                  c.preco AS preco_depois, c.variacao_pct, c.veredito
+           FROM palpites p
+           JOIN alertas   a ON a.id = p.alerta_id
+           JOIN checagens c ON c.alerta_id = a.id AND c.horas = p.janela_horas
+           WHERE p.palpite IS NOT NULL
+             AND p.resultado_enviado = 0
+           ORDER BY p.momento"""
+    ).fetchall()
+
+
+def marcar_resultado_enviado(conexao: sqlite3.Connection, palpite_id: int) -> None:
+    conexao.execute(
+        "UPDATE palpites SET resultado_enviado = 1 WHERE id = ?", (palpite_id,)
+    )
+    conexao.commit()
+
+
 def contar(conexao: sqlite3.Connection) -> dict[str, int]:
     linha = conexao.execute(
         """SELECT COUNT(*) AS perguntas,

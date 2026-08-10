@@ -18,10 +18,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from professor import banco, botoes, escuta, quiz  # noqa: E402
+from professor import banco, botoes, devolutiva, escuta, quiz  # noqa: E402
 from professor import telegram as conversa  # noqa: E402
 from rastreador.alertas import telegram as telegram_rastreador  # noqa: E402
 from rastreador.historico import banco as banco_rastreador  # noqa: E402
+from rastreador.historico import conferencia  # noqa: E402
 from testes.ajuda import (  # noqa: E402
     SAO_PAULO, banco_em_memoria, checar, preparar_saida, resultado, titulo, utc,
 )
@@ -33,12 +34,14 @@ CONFIG = {
     "alertas": {
         "silencio_noturno": {"ativo": True, "inicio": "23:00", "fim": "07:00"},
     },
+    "historico": {"faixa_neutra_pct": {1: 0.4, 24: 2.0, 168: 6.0}},
     "professor": {
         "ativo": True,
         "quiz": {
             "ativo": True, "hora": "09:00", "janela_horas": 24,
             "idade_maxima_horas": 12, "mostrar_aposta_do_programa": True,
         },
+        "devolutiva": {"ativo": True, "maximo_por_rodada": 5},
     },
 }
 
@@ -430,6 +433,185 @@ def testar_comando_quiz() -> None:
         conexao.close()
 
 
+def preparar_devolutiva(conexao, palpite, variacao_pct, direcao="BAIXA", janela=24):
+    """Um ciclo inteiro ja vivido: alerta, pergunta, resposta e conferencia."""
+    momento = utc(2026, 8, 10, 9)
+    alerta_id = gravar_sinal(conexao, "TRX/USDT", momento, direcao=direcao)
+    palpite_id = banco.abrir(conexao, alerta_id, momento=momento, janela_horas=janela)
+    banco.responder(conexao, palpite_id, palpite, momento=momento)
+    banco_rastreador.gravar_checagem(
+        conexao, alerta_id, janela,
+        preco=0.3308 * (1 + variacao_pct / 100),
+        variacao_pct=variacao_pct,
+        veredito=conferencia.julgar(direcao, variacao_pct, 2.0),
+    )
+    return palpite_id
+
+
+def testar_julgamento_do_aluno() -> None:
+    titulo("julgar o palpite do aluno com a mesma regua do programa")
+    for rotulo, palpite, variacao, esperado in [
+        ("disse que sobe e subiu", "sobe", 3.0, banco_rastreador.ACERTO),
+        ("disse que sobe e caiu", "sobe", -3.0, banco_rastreador.ERRO),
+        ("disse que cai e caiu", "cai", -3.0, banco_rastreador.ACERTO),
+        ("disse que cai e subiu", "cai", 3.0, banco_rastreador.ERRO),
+        ("acertou o lado mas mal andou", "sobe", 0.5, banco_rastreador.NEUTRO),
+        ("errou o lado e mal andou", "cai", 0.5, banco_rastreador.NEUTRO),
+        ("passou a vez", "nao_sei", 3.0, devolutiva.PASSOU),
+        ("passou a vez, mercado parado", "nao_sei", 0.1, devolutiva.PASSOU),
+    ]:
+        checar(rotulo, devolutiva.julgar_aluno(palpite, variacao, 2.0), esperado)
+
+
+def testar_texto_da_devolutiva() -> None:
+    titulo("texto do resultado")
+    conexao = preparar_banco()
+    try:
+        # aluno disse que sobe, subiu 8%: aluno acertou, programa (BAIXA) errou
+        preparar_devolutiva(conexao, "sobe", 8.0)
+        linha = banco.pendentes_de_resultado(conexao)[0]
+        texto = devolutiva.texto(linha, CONFIG, SAO_PAULO)
+
+        checar("mostra o ativo", "TRX/USDT" in texto)
+        checar("mostra a variacao", "+8.00%" in texto)
+        checar("mostra o que o aluno disse", "vai subir" in texto)
+        checar("marca o acerto do aluno", devolutiva.CERTO in texto)
+        checar("marca o erro do programa", devolutiva.ERRADO in texto)
+        checar("diz que o aluno leu melhor", "melhor que o programa" in texto)
+        checar("repete o motivo do alerta", "RSI 70" in texto)
+        checar("aponta o alerta de origem", "#" in texto)
+        checar("movimento de 8% nao dispara aviso de taxa",
+               "taxa de corretora" not in texto)
+    finally:
+        conexao.close()
+
+
+def testar_casos_chatos_da_devolutiva() -> None:
+    titulo("neutro, passou e o aviso da taxa")
+
+    conexao = preparar_banco()
+    try:
+        preparar_devolutiva(conexao, "sobe", 0.5)
+        texto = devolutiva.texto(banco.pendentes_de_resultado(conexao)[0],
+                                 CONFIG, SAO_PAULO)
+        checar("neutro explica a faixa", "faixa neutra" in texto.lower())
+        checar("neutro nao acusa ninguem de errar",
+               "Ninguém acertou" not in texto)
+        checar("neutro cita o tamanho da faixa", "2.0%" in texto)
+    finally:
+        conexao.close()
+
+    conexao = preparar_banco()
+    try:
+        preparar_devolutiva(conexao, "nao_sei", 3.0)
+        texto = devolutiva.texto(banco.pendentes_de_resultado(conexao)[0],
+                                 CONFIG, SAO_PAULO)
+        checar("passar nao e tratado como erro", "melhor que chutar" in texto)
+        checar("mas conta o que aconteceu", "subiu 3.00%" in texto)
+    finally:
+        conexao.close()
+
+    conexao = preparar_banco()
+    try:
+        # Acerto raspando a faixa neutra: 2,5% em 24h. A taxa come 4% disso.
+        # Com o limite antigo (movimento abaixo de 1%) este aviso nunca sairia
+        # em 24h, porque abaixo de 2% ja e neutro - era codigo morto.
+        preparar_devolutiva(conexao, "cai", -2.5, direcao="BAIXA")
+        texto = devolutiva.texto(banco.pendentes_de_resultado(conexao)[0],
+                                 CONFIG, SAO_PAULO)
+        checar("acerto apertado lembra da taxa", "taxa de corretora" in texto)
+        checar("diz quanto a taxa comeria", "4% de um resultado" in texto)
+        checar("e da a licao central do projeto",
+               "ganhar dinheiro são coisas diferentes" in texto)
+        # Quem so compra nao ganha com queda. Chamar isso de "seu ganho"
+        # ensinaria errado justo quem esta comecando.
+        checar("acerto de BAIXA avisa que queda nao vira lucro sozinha",
+               "não vira lucro sozinho" in texto)
+        checar("e diz para que serve", "serve para" in texto)
+    finally:
+        conexao.close()
+
+    conexao = preparar_banco()
+    try:
+        preparar_devolutiva(conexao, "sobe", 8.0, direcao="ALTA")
+        texto = devolutiva.texto(banco.pendentes_de_resultado(conexao)[0],
+                                 CONFIG, SAO_PAULO)
+        checar("acerto de ALTA nao recebe a ressalva da venda",
+               "não vira lucro sozinho" not in texto)
+    finally:
+        conexao.close()
+
+
+def testar_fila_da_devolutiva() -> None:
+    titulo("fila dos resultados")
+    conexao = preparar_banco()
+    agora = utc(2026, 8, 11, 14)
+    try:
+        with TelegramFalso() as falso:
+            checar("nada a devolver nao manda nada",
+                   devolutiva.entregar_pendentes(conexao, TOKEN, "123", CONFIG, agora), 0)
+            checar("e nao fala com o Telegram", falso.metodos(), [])
+
+        palpite_id = preparar_devolutiva(conexao, "sobe", 3.0)
+
+        with TelegramFalso() as falso:
+            noite = devolutiva.entregar_pendentes(
+                conexao, TOKEN, "123", CONFIG, utc(2026, 8, 11, 3)
+            )
+        checar("silencio noturno segura", noite, 0)
+        checar("silencio nao consome a fila",
+               len(banco.pendentes_de_resultado(conexao)), 1)
+
+        with TelegramFalso() as falso:
+            enviados = devolutiva.entregar_pendentes(conexao, TOKEN, "123", CONFIG, agora)
+        checar("entregou", enviados, 1)
+        checar("saiu do banco marcado",
+               banco.ler(conexao, palpite_id)["resultado_enviado"], 1)
+        checar("nao repete na volta seguinte",
+               devolutiva.entregar_pendentes(conexao, TOKEN, "123", CONFIG, agora), 0)
+
+        desligado = {**CONFIG, "professor": {**CONFIG["professor"], "ativo": False}}
+        preparar_devolutiva(conexao, "cai", -3.0)
+        with TelegramFalso():
+            checar("desligado no config nao entrega",
+                   devolutiva.entregar_pendentes(conexao, TOKEN, "123", desligado, agora), 0)
+    finally:
+        conexao.close()
+
+
+def testar_quem_fica_de_fora() -> None:
+    titulo("quem nao entra na fila de resultado")
+    conexao = preparar_banco()
+    momento = utc(2026, 8, 10, 9)
+    try:
+        # pergunta de teste, sem alerta: nunca tera checagem
+        banco.responder(conexao, banco.abrir(conexao, alerta_id=None), "sobe")
+
+        # pergunta sem resposta
+        sem_resposta = gravar_sinal(conexao, "ETH/USDT", momento)
+        banco.abrir(conexao, sem_resposta, momento=momento)
+        banco_rastreador.gravar_checagem(conexao, sem_resposta, 24, 1.0, 3.0, "acerto")
+
+        # respondida, mas a janela ainda nao foi conferida
+        sem_checagem = gravar_sinal(conexao, "SOL/USDT", momento)
+        banco.responder(conexao, banco.abrir(conexao, sem_checagem, momento=momento),
+                        "cai")
+
+        checar("nenhuma das tres entra na fila",
+               len(banco.pendentes_de_resultado(conexao)), 0)
+
+        # a checagem de outra janela tambem nao serve
+        banco_rastreador.gravar_checagem(conexao, sem_checagem, 1, 1.0, 3.0, "acerto")
+        checar("checagem de 1h nao responde palpite de 24h",
+               len(banco.pendentes_de_resultado(conexao)), 0)
+
+        banco_rastreador.gravar_checagem(conexao, sem_checagem, 24, 1.0, 3.0, "acerto")
+        checar("com a checagem certa, entra",
+               len(banco.pendentes_de_resultado(conexao)), 1)
+    finally:
+        conexao.close()
+
+
 def main() -> int:
     preparar_saida()
     testar_teclado()
@@ -442,6 +624,11 @@ def main() -> int:
     testar_texto_da_pergunta()
     testar_envio_do_quiz()
     testar_comando_quiz()
+    testar_julgamento_do_aluno()
+    testar_texto_da_devolutiva()
+    testar_casos_chatos_da_devolutiva()
+    testar_fila_da_devolutiva()
+    testar_quem_fica_de_fora()
     return resultado()
 
 

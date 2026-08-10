@@ -103,12 +103,12 @@ def testar_formato() -> None:
 def testar_fatiamento() -> None:
     titulo("mensagem longa e cortada sem perder conteudo")
     longo = "\n".join(f"linha {i} " + "x" * 100 for i in range(200))
-    pedacos = telegram._fatiar(longo)
+    pedacos = telegram.fatiar(longo)
     checar("quebrou em mais de um pedaco", len(pedacos) > 1)
     checar("nenhum pedaco passa do limite",
            all(len(p) <= telegram.LIMITE_MENSAGEM for p in pedacos))
     checar("nada foi perdido", "".join(pedacos), longo)
-    checar("texto curto continua inteiro", telegram._fatiar("oi"), ["oi"])
+    checar("texto curto continua inteiro", telegram.fatiar("oi"), ["oi"])
 
 
 def testar_fila() -> None:

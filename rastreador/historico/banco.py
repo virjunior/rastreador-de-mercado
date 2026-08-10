@@ -185,7 +185,7 @@ def alertas_aguardando_checagem(
            ORDER BY a.momento""",
         (limite, horas),
     ).fetchall()
-    return [_montar(linha) for linha in linhas]
+    return [montar(linha) for linha in linhas]
 
 
 def nao_enviados(conexao: sqlite3.Connection) -> list[AlertaGravado]:
@@ -197,7 +197,7 @@ def nao_enviados(conexao: sqlite3.Connection) -> list[AlertaGravado]:
     linhas = conexao.execute(
         "SELECT * FROM alertas WHERE enviado = 0 ORDER BY momento"
     ).fetchall()
-    return [_montar(linha) for linha in linhas]
+    return [montar(linha) for linha in linhas]
 
 
 def ultimos(
@@ -211,10 +211,11 @@ def ultimos(
     linhas = conexao.execute(
         f"SELECT * FROM alertas {condicao} ORDER BY momento DESC LIMIT ?", parametros
     ).fetchall()
-    return [_montar(linha) for linha in linhas]
+    return [montar(linha) for linha in linhas]
 
 
-def _montar(linha: sqlite3.Row) -> AlertaGravado:
+def montar(linha: sqlite3.Row) -> AlertaGravado:
+    """Linha do banco vira AlertaGravado. Publica: o professor tambem usa."""
     return AlertaGravado(
         id=linha["id"],
         momento=_para_datetime(linha["momento"]),

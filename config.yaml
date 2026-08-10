@@ -201,3 +201,31 @@ historico:
     # Alem do total, quebra o placar por tipo de sinal e por ativo
     detalhar_por_sinal: true
     detalhar_por_ativo: true
+
+
+# ------------------------------------------------------------
+#  7. BOT PROFESSOR  (etapa 11)
+#  Segundo programa, segundo bot: professor.bat, token proprio
+#  em TELEGRAM_PROFESSOR_TOKEN. O desenho esta em aprender/README.md.
+# ------------------------------------------------------------
+professor:
+  ativo: true
+
+  quiz:
+    ativo: true
+    # Uma pergunta por dia, nesta hora (fuso de geral.fuso_horario).
+    # PC desligado na hora marcada nao perde o dia: a pergunta sai na
+    # primeira volta depois disso. O silencio noturno dos alertas vale aqui.
+    hora: "09:00"
+    # Em quantas horas o palpite e conferido. Precisa existir em
+    # historico.checagens_horas, senao nunca havera resultado para comparar.
+    janela_horas: 24
+    # Alerta mais velho que isso nao vira pergunta: o preco ja andou e o
+    # palpite seria sobre um numero que nao existe mais.
+    idade_maxima_horas: 12
+    # Mostrar em que lado o programa apostou.
+    # ATENCAO: mostrar ancora a resposta - da para so copiar o programa, e ai
+    # o placar "aluno x programa" mede copia, nao aprendizado. Ligado porque a
+    # comparacao com o programa foi o desenho combinado; desligue se quiser a
+    # medida limpa.
+    mostrar_aposta_do_programa: true

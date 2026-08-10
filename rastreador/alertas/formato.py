@@ -18,8 +18,13 @@ from rastreador.historico import banco
 SETA = {"ALTA": "\U0001F53A", "BAIXA": "\U0001F53B"}  # triangulo para cima / para baixo
 
 
-def _preco(valor: float) -> str:
-    """Cripto barata precisa de mais casas: 0.0027 nao pode virar 0.00."""
+def preco(valor: float) -> str:
+    """Cripto barata precisa de mais casas: 0.0027 nao pode virar 0.00.
+
+    Publica: o quiz do professor mostra o mesmo preco do alerta, e escrever
+    isso duas vezes e como as duas implementacoes das regras - uma hora as
+    duas divergem e ninguem percebe.
+    """
     if valor >= 100:
         return f"{valor:,.2f}"
     if valor >= 1:
@@ -49,7 +54,7 @@ def _sinal(registro: banco.AlertaGravado, fuso: tzinfo) -> str:
     forca = f" {registro.forca}" if registro.forca else ""
     linhas = [
         f"{seta} <b>{escape(registro.ativo)}</b> — {registro.direcao}{escape(forca)}",
-        f"Preço: <code>{_preco(registro.preco)}</code>",
+        f"Preço: <code>{preco(registro.preco)}</code>",
     ]
 
     if registro.score is not None:
@@ -74,7 +79,7 @@ def _moeda_nova(registro: banco.AlertaGravado, fuso: tzinfo) -> str:
 
     linhas = [
         f"\U0001F195 <b>MOEDA NOVA</b> — {nome} ({escape(registro.ativo)})",
-        f"Preço: <code>{_preco(registro.preco)}</code>",
+        f"Preço: <code>{preco(registro.preco)}</code>",
     ]
     if variacao is not None:
         linhas.append(f"Variação em 7 dias: <b>{float(variacao):+.0f}%</b>")

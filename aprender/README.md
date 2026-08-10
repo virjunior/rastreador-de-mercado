@@ -4,7 +4,56 @@ Esta pasta é **pessoal do Junior** e **não faz parte do programa**. Nada aqui 
 importado por `rastreador/`, nada aqui é varrido pelos testes, e nada aqui pode
 quebrar o `rodar.bat`. É o motivo de o repositório ser privado.
 
-Última atualização: 09/08/2026 — desenho combinado, nada construído ainda.
+Última atualização: 10/08/2026 — canal e ritmo decididos; etapa 11a construída.
+
+---
+
+## Como ficou decidido (10/08/2026)
+
+Três decisões que mudam o desenho acima:
+
+| Decisão | Por quê |
+|---|---|
+| **Bot separado** (token próprio) | duas conversas na lista do Telegram: alertas de um lado, aula do outro. Some a briga do `getUpdates`, e o professor pode quebrar sem derrubar o alerta |
+| **Digest diário + sob demanda** | aula empurrada em cima de cada alerta dobra as mensagens e embola. O quiz sai uma vez por dia; o resto o usuário puxa |
+| **O código não mora aqui** | esta pasta continua só com os `.md` pessoais. O programa está em `professor/`, na raiz |
+
+`professor/` importa de `rastreador/`; **o contrário nunca**. Os dois só
+compartilham o arquivo SQLite — o professor lê os alertas e as checagens que o
+rastreador já gravou.
+
+Site descartado por ora: a página é barata (dá para gerar do próprio banco),
+mas quiz por formulário precisa de servidor, e página local ninguém abre. Fica
+como possível etapa 12 — ela só leria o mesmo banco, sem refazer nada, e
+ganharia justamente onde o Telegram é ruim: tabela e gráfico.
+
+### Etapas da 11
+
+| # | Etapa | Situação |
+|---|---|---|
+| 11a | Receber botão: `getUpdates` com offset, tabela `palpites` | ✅ pronto |
+| 11b | Quiz do dia: uma pergunta por dia + `/quiz` sob demanda | ✅ pronto |
+| 11c | Devolutiva 24h depois, lendo `checagens` | pendente |
+| 11d | Placar do aluno × programa | pendente |
+| 11e | Currículo: as 5 aulas roteirizadas | pendente |
+| 11f | Carteira de papel, com a taxa descontada | pendente |
+
+### Duas coisas que a 11b revelou (10/08/2026)
+
+**1. Sinal chega em rajada — o quiz vai passar dias em branco.** Ele só
+pergunta sobre sinal de verdade, com no máximo 12h de idade. Em 10/08, com o
+rastreador **rodando normalmente**, os 15 sinais do dia saíram todos numa
+rodada só, à 01:24; às 21h já fazia 19,7h sem nada cruzar o limiar. O professor
+diz que não tem assunto em vez de inventar pergunta. Se incomodar, os botões
+são `professor.quiz.idade_maxima_horas` e os limiares dos sinais.
+
+**2. Mostrar a aposta do programa ancora a resposta.** A pergunta combinada diz
+em que lado o programa apostou — e daí dá para simplesmente copiar. Se o aluno
+copiar, o placar "Junior × Programa" mede cópia, não aprendizado. Ficou como
+está (era o combinado), mas com uma chave no config:
+`professor.quiz.mostrar_aposta_do_programa: false` deixa a medida limpa, ao
+custo de uma pergunta mais seca. **Decidir isso antes da 11d**, que é quando o
+placar do aluno passa a valer alguma coisa.
 
 ---
 

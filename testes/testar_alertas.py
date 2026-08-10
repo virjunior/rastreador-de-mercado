@@ -100,6 +100,26 @@ def testar_formato() -> None:
     checar("aviso da fila nao inventa motivo", "noite" not in formato.acumulados(9))
 
 
+def testar_preco() -> None:
+    titulo("formatacao de preco, dos caros aos quase-zero")
+    for rotulo, valor, esperado in [
+        ("acima de 100 leva separador", 43521.5, "43,521.50"),
+        ("acima de 1, quatro casas", 2.5, "2.5000"),
+        ("abaixo de 1, sem zeros sobrando", 0.3308, "0.3308"),
+        ("cripto barata nao vira zero", 0.00002731, "0.00002731"),
+        ("nao termina em ponto", 0.5, "0.5"),
+        # Abaixo de 1e-8 a conta antiga devolvia "0." - string sem numero
+        ("token de 1e-9 mostra o numero", 0.000000001, "1.00e-09"),
+        ("e nao vira '0.'", 0.0000000004, "4.00e-10"),
+        ("zero continua zero", 0.0, "0.00000000".rstrip("0").rstrip(".") or "0"),
+    ]:
+        checar(rotulo, formato.preco(valor), esperado)
+
+    checar("nenhum preco pequeno termina em ponto",
+           all(not formato.preco(v).endswith(".")
+               for v in (0.5, 0.1, 1e-9, 1e-12, 0.0)))
+
+
 def testar_fatiamento() -> None:
     titulo("mensagem longa e cortada sem perder conteudo")
     longo = "\n".join(f"linha {i} " + "x" * 100 for i in range(200))
@@ -155,6 +175,7 @@ def testar_fila() -> None:
 def main() -> int:
     preparar_saida()
     testar_silencio()
+    testar_preco()
     testar_formato()
     testar_fatiamento()
     testar_fila()

@@ -24,12 +24,21 @@ def preco(valor: float) -> str:
     Publica: o quiz do professor mostra o mesmo preco do alerta, e escrever
     isso duas vezes e como as duas implementacoes das regras - uma hora as
     duas divergem e ninguem percebe.
+
+    Abaixo de 1e-8 a formatacao fixa nao serve: 8 casas decimais viram
+    "0.00000000" e o corte dos zeros deixaria so "0." - uma string sem numero
+    nenhum. Existe token cotado nessa casa, e a descoberta procura justamente
+    moeda de valor baixo, entao o caso e alcancavel.
     """
     if valor >= 100:
         return f"{valor:,.2f}"
     if valor >= 1:
         return f"{valor:.4f}"
-    return f"{valor:.8f}".rstrip("0")
+    if 0 < valor < 1e-8:
+        return f"{valor:.2e}"
+
+    # rstrip so nos zeros a direita da virgula, nunca deixando terminar em ponto
+    return f"{valor:.8f}".rstrip("0").rstrip(".") or "0"
 
 
 def _carimbo(registro: banco.AlertaGravado, fuso: tzinfo) -> str:

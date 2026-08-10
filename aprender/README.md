@@ -34,7 +34,7 @@ ganharia justamente onde o Telegram é ruim: tabela e gráfico.
 | 11a | Receber botão: `getUpdates` com offset, tabela `palpites` | ✅ pronto |
 | 11b | Quiz do dia: uma pergunta por dia + `/quiz` sob demanda | ✅ pronto |
 | 11c | Devolutiva 24h depois, lendo `checagens` | ✅ pronto |
-| 11d | Placar do aluno × programa | pendente |
+| 11d | Placar do aluno × programa × mercado | ✅ pronto |
 | 11e | Currículo: as 5 aulas roteirizadas | pendente |
 | 11f | Carteira de papel, com a taxa descontada | pendente |
 
@@ -131,6 +131,14 @@ conferência funciona.
 
 O programa já se mede desde 09/08/2026. Passa a medir o aluno também, com o
 mesmo rigor. Ficar abaixo de 50% também é aula.
+
+> **Corrigido na implementação (10/08/2026): a régua não é 50%.** O `CLAUDE.md`
+> registra que comparar com 50% foi exatamente o que produziu a conclusão falsa
+> de que "sinais de BAIXA são melhores" — BAIXA só parecia melhor porque o
+> mercado caiu no período. A régua implementada é **quantas vezes o preço subiu
+> de fato** nas mesmas janelas, e o placar mostra a **vantagem em pontos** sobre
+> ela, não só a taxa crua. Acertar 55% quando o preço subiu 55% das vezes é não
+> ter acertado nada: bastava responder "sobe" sempre.
 
 ---
 

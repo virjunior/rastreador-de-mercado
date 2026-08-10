@@ -225,15 +225,26 @@ professor:
     # de subir para 24 mostrou o problema: com alerta de 19,9h, a janela de 24h
     # ja estava 83% vencida - palpite sem valor nenhum no placar do aluno.
     idade_maxima_horas: 12
-    # Mostrar em que lado o programa apostou.
-    # ATENCAO: mostrar ancora a resposta - da para so copiar o programa, e ai
-    # o placar "aluno x programa" mede copia, nao aprendizado. Ligado porque a
-    # comparacao com o programa foi o desenho combinado; desligue se quiser a
-    # medida limpa.
-    mostrar_aposta_do_programa: true
+    # QUANDO contar em que lado o programa apostou:
+    #   depois - a pergunta sai seca e a aposta chega assim que voce responde
+    #   junto  - tudo na mesma mensagem
+    #   nunca  - a aposta nao aparece no quiz
+    #
+    # "junto" ancora a resposta: basta copiar o programa, e ai o placar
+    # "aluno x programa" mede copia. "nunca" tira a ancora mas leva junto o
+    # conteudo, e a pergunta vira cara ou coroa sem aula nenhuma. "depois"
+    # fica com as duas coisas, ao custo de uma mensagem a mais por quiz.
+    quando_mostrar_aposta: depois
 
   # A volta do quiz: o que o preco fez na janela e o que dava para aprender.
   # Nao busca preco nenhum - le o que a conferencia do rastreador ja gravou.
   devolutiva:
     ativo: true
     maximo_por_rodada: 5
+
+  # Placar do aluno contra o programa e contra o mercado. Sai no mesmo dia e
+  # hora do placar do rastreador (historico.relatorio_semanal), com marca
+  # propria - um programa nao consome a vez do outro.
+  placar:
+    ativo: true
+    dias: 7

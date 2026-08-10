@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from professor import banco, botoes, devolutiva, escuta, quiz  # noqa: E402
+from professor import banco, botoes, devolutiva, escuta, placar, quiz  # noqa: E402
 from professor import telegram as conversa  # noqa: E402
 from rastreador.alertas import telegram as telegram_rastreador  # noqa: E402
 from rastreador.historico import banco as banco_rastreador  # noqa: E402
@@ -39,9 +39,10 @@ CONFIG = {
         "ativo": True,
         "quiz": {
             "ativo": True, "hora": "09:00", "janela_horas": 24,
-            "idade_maxima_horas": 12, "mostrar_aposta_do_programa": True,
+            "idade_maxima_horas": 12, "quando_mostrar_aposta": "depois",
         },
         "devolutiva": {"ativo": True, "maximo_por_rodada": 5},
+        "placar": {"ativo": True, "dias": 7},
     },
 }
 
@@ -50,6 +51,14 @@ class SegredosFalsos:
     token = TOKEN
     chat_id = "123456789"
     pronto = True
+
+
+def com_quiz(mudancas: dict) -> dict:
+    """CONFIG com a secao do quiz alterada, sem tocar no original."""
+    return {**CONFIG, "professor": {
+        **CONFIG["professor"],
+        "quiz": {**CONFIG["professor"]["quiz"], **mudancas},
+    }}
 
 
 def preparar_banco():
@@ -367,17 +376,30 @@ def testar_texto_da_pergunta() -> None:
     checar("diz a janela", "24 horas" in texto)
     checar("pergunta antes de explicar", "mais alto ou mais baixo" in texto)
     checar("hora local antes da UTC", "10/08 09:00  //  10/08 12:00 UTC" in texto)
-    checar("mostra a aposta do programa", "BAIXA" in texto)
     checar("nao entrega resultado nenhum", "acert" not in texto.lower())
 
-    sem_ancora = {**CONFIG, "professor": {
-        "ativo": True,
-        "quiz": {**CONFIG["professor"]["quiz"], "mostrar_aposta_do_programa": False},
-    }}
-    seco = quiz.texto(alerta, sem_ancora, SAO_PAULO)
-    checar("desligado, nao revela o lado do programa", "BAIXA" not in seco)
-    checar("desligado, nao revela o motivo", "RSI" not in seco)
-    checar("mas continua perguntando", "mais alto ou mais baixo" in seco)
+    # No padrao (depois), a pergunta sai seca: nada de ancora
+    checar("padrao nao revela o lado do programa", "BAIXA" not in texto)
+    checar("padrao nao revela o motivo", "RSI" not in texto)
+
+    revelacao = quiz.aposta(alerta, CONFIG)
+    checar("a aposta vem numa mensagem propria", "BAIXA" in revelacao)
+    checar("com o motivo junto", "RSI 70" in revelacao)
+    checar("e com a ressalva do 50%", "50%" in revelacao)
+    checar("sem entregar resultado", "acertou" not in revelacao.lower())
+
+    junto = com_quiz({"quando_mostrar_aposta": "junto"})
+    tudo = quiz.texto(alerta, junto, SAO_PAULO)
+    checar("junto: a aposta volta para a pergunta", "BAIXA" in tudo)
+    checar("junto: nao manda mensagem separada", quiz.aposta(alerta, junto), None)
+
+    nunca = com_quiz({"quando_mostrar_aposta": "nunca"})
+    checar("nunca: some da pergunta", "BAIXA" not in quiz.texto(alerta, nunca, SAO_PAULO))
+    checar("nunca: e nao vira mensagem depois", quiz.aposta(alerta, nunca), None)
+
+    bobagem = com_quiz({"quando_mostrar_aposta": "talvez"})
+    checar("valor invalido no config cai no padrao",
+           quiz.quando_mostrar_aposta(bobagem), quiz.DEPOIS)
 
 
 def testar_envio_do_quiz() -> None:
@@ -446,6 +468,52 @@ def preparar_devolutiva(conexao, palpite, variacao_pct, direcao="BAIXA", janela=
         veredito=conferencia.julgar(direcao, variacao_pct, 2.0),
     )
     return palpite_id
+
+
+def testar_revelacao_depois_do_clique() -> None:
+    titulo("a aposta do programa chega depois do palpite, nunca antes")
+    conexao = preparar_banco()
+    momento = utc(2026, 8, 10, 9)
+    try:
+        alerta_id = gravar_sinal(conexao, "TRX/USDT", momento)
+        palpite_id = banco.abrir(conexao, alerta_id, momento=momento)
+
+        with TelegramFalso([clique_bruto(50, f"palpite:{palpite_id}:sobe")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+
+        checar("o palpite foi gravado antes de qualquer revelacao",
+               banco.ler(conexao, palpite_id)["palpite"], "sobe")
+        enviado = falso.parametros("sendMessage").get("text", "")
+        checar("revelou o lado do programa", "BAIXA" in enviado)
+        checar("com o motivo", "RSI 70" in enviado)
+        checar("a revelacao vem depois de confirmar o clique",
+               falso.metodos().index("answerCallbackQuery")
+               < falso.metodos().index("sendMessage"))
+
+        # reclique: o palpite ja existe, nao ha nada novo para revelar
+        with TelegramFalso([clique_bruto(51, f"palpite:{palpite_id}:cai")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        checar("reclique nao revela de novo", "sendMessage" not in falso.metodos())
+
+        # pergunta de teste nao tem alerta por tras: nada a revelar
+        solta = banco.abrir(conexao, alerta_id=None)
+        with TelegramFalso([clique_bruto(52, f"palpite:{solta}:sobe")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        checar("pergunta sem alerta nao quebra a revelacao",
+               banco.ler(conexao, solta)["palpite"], "sobe")
+        checar("e nao inventa mensagem", "sendMessage" not in falso.metodos())
+
+        nunca = com_quiz({"quando_mostrar_aposta": "nunca"})
+        outro = banco.abrir(conexao, gravar_sinal(conexao, "ETH/USDT", momento),
+                            momento=momento)
+        with TelegramFalso([clique_bruto(53, f"palpite:{outro}:cai")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), nunca, espera=1)
+        checar("com 'nunca', o clique nao revela nada",
+               "sendMessage" not in falso.metodos())
+        checar("mas o palpite continua sendo gravado",
+               banco.ler(conexao, outro)["palpite"], "cai")
+    finally:
+        conexao.close()
 
 
 def testar_julgamento_do_aluno() -> None:
@@ -612,6 +680,150 @@ def testar_quem_fica_de_fora() -> None:
         conexao.close()
 
 
+def caso(conexao, ativo, palpite, variacao_pct, direcao, momento=None, janela=24):
+    """Um palpite ja respondido e ja conferido, para alimentar o placar."""
+    momento = momento or utc(2026, 8, 10, 9)
+    alerta_id = gravar_sinal(conexao, ativo, momento, direcao=direcao)
+    palpite_id = banco.abrir(conexao, alerta_id, momento=momento, janela_horas=janela)
+    banco.responder(conexao, palpite_id, palpite, momento=momento)
+    banco_rastreador.gravar_checagem(
+        conexao, alerta_id, janela, 1.0, variacao_pct,
+        conferencia.julgar(direcao, variacao_pct, 2.0),
+    )
+
+
+def testar_apuracao_do_placar() -> None:
+    titulo("apuracao do placar do aluno")
+    conexao = preparar_banco()
+    try:
+        vazio = placar.apurar(conexao, CONFIG)
+        checar("sem palpite, nada apurado", vazio.respondidos, 0)
+        checar("e sem base de mercado", vazio.base_do_mercado, None)
+        checar("nem margem", vazio.margem_pp, None)
+
+        # 5 casos: aluno acerta 3 dos 4 conclusivos; 1 e neutro
+        caso(conexao, "A/USDT", "sobe", +5.0, "ALTA")     # aluno ok, programa ok
+        caso(conexao, "B/USDT", "sobe", +5.0, "BAIXA")    # aluno ok, programa erra
+        caso(conexao, "C/USDT", "cai", -5.0, "ALTA")      # aluno ok, programa erra
+        caso(conexao, "D/USDT", "cai", +5.0, "ALTA")      # aluno erra, programa ok
+        caso(conexao, "E/USDT", "sobe", +0.5, "ALTA")     # ninguem: parado
+
+        apuracao = placar.apurar(conexao, CONFIG)
+        checar("contou todos os respondidos", apuracao.respondidos, 5)
+        checar("aluno: 3 acertos", apuracao.aluno.acertos, 3)
+        checar("aluno: 1 erro", apuracao.aluno.erros, 1)
+        checar("aluno: 1 neutro fora da conta", apuracao.aluno.neutros, 1)
+        checar("aluno: 75%", round(apuracao.aluno.taxa), 75)
+        checar("programa: 50%", round(apuracao.programa.taxa), 50)
+
+        # 4 conclusivos, 3 subiram
+        checar("base do mercado sai das mesmas janelas",
+               round(apuracao.base_do_mercado), 75)
+        checar("margem grande com 4 casos", round(apuracao.margem_pp), 49)
+
+        caso(conexao, "F/USDT", "nao_sei", +5.0, "ALTA")
+        com_passe = placar.apurar(conexao, CONFIG)
+        checar("passar e contado a parte", com_passe.aluno.passou, 1)
+        checar("e nao mexe na taxa do aluno",
+               round(com_passe.aluno.taxa), 75)
+    finally:
+        conexao.close()
+
+    # Empatar com a base do mercado nao e acertar nada: bastava dizer "sobe"
+    conexao = preparar_banco()
+    try:
+        for i in range(3):
+            caso(conexao, "S/USDT" + str(i), "sobe", +5.0, "ALTA")
+        caso(conexao, "Q/USDT", "sobe", -5.0, "ALTA")
+
+        empate = placar.apurar(conexao, CONFIG)
+        checar("aluno acertou 75%", round(empate.aluno.taxa), 75)
+        checar("mas o mercado subiu 75% das vezes",
+               round(empate.base_do_mercado), 75)
+        checar("logo, a vantagem e zero", round(empate.vantagem(empate.aluno)), 0)
+        checar("e o texto diz isso, em vez de so mostrar 75%",
+               "+0.0 pontos" in placar.texto(conexao, CONFIG))
+    finally:
+        conexao.close()
+
+
+def testar_texto_do_placar() -> None:
+    titulo("texto do placar")
+    conexao = preparar_banco()
+    try:
+        vazio = placar.texto(conexao, CONFIG)
+        checar("placar vazio explica a espera", "conferencia de 24h" in vazio)
+        checar("e nao inventa porcentagem", "%" not in vazio)
+
+        for i in range(4):
+            caso(conexao, f"X{i}/USDT", "sobe", +5.0, "ALTA")
+        caso(conexao, "Y/USDT", "cai", +5.0, "ALTA")
+
+        texto = placar.texto(conexao, CONFIG)
+        checar("mostra as tres linhas",
+               all(nome in texto for nome in ("Voce", "Programa", "Mercado")))
+        checar("explica o que e a linha do mercado",
+               "quem respondesse 'sobe'" in texto)
+        checar("diz que 50% nao e a referencia", "nao os 50% da moeda" in texto)
+        checar("mostra a margem", "mais ou menos" in texto)
+        checar("diz a vantagem em pontos, nao so a taxa crua",
+               "vantagem sobre o mercado" in texto)
+        checar("e a do programa tambem", "A do programa" in texto)
+        checar("avisa que ainda nao significa nada",
+               "nada aqui significa" in texto)
+        checar("diz de quantas precisa",
+               str(placar.MINIMO_PARA_SIGNIFICAR) in texto)
+    finally:
+        conexao.close()
+
+
+def testar_placar_semanal() -> None:
+    titulo("envio semanal do placar do aluno")
+    conexao = preparar_banco()
+    try:
+        semanal = {**CONFIG, "historico": {
+            **CONFIG["historico"],
+            "relatorio_semanal": {"ativo": True, "dia": "domingo", "hora": "18:00"},
+        }}
+        domingo_tarde = utc(2026, 8, 9, 19)
+
+        checar("primeira vez envia",
+               placar.deve_enviar(conexao, semanal, domingo_tarde), True)
+        placar.marcar_enviado(conexao, semanal, domingo_tarde)
+        checar("nao repete na volta seguinte",
+               placar.deve_enviar(conexao, semanal, utc(2026, 8, 9, 19, 5)), False)
+        checar("nao repete no meio da semana",
+               placar.deve_enviar(conexao, semanal, utc(2026, 8, 12, 14)), False)
+        checar("no domingo seguinte, envia",
+               placar.deve_enviar(conexao, semanal, utc(2026, 8, 16, 19)), True)
+
+        desligado = {**semanal, "professor": {**CONFIG["professor"],
+                                              "placar": {"ativo": False}}}
+        checar("desligado no config nao envia",
+               placar.deve_enviar(conexao, desligado, utc(2026, 8, 16, 19)), False)
+
+        # a marca do professor nao pode ser a mesma do rastreador
+        checar("marca propria, separada da do rastreador",
+               banco_rastreador.ler_estado(conexao, "ultimo_placar_semanal"), None)
+    finally:
+        conexao.close()
+
+
+def testar_comando_placar() -> None:
+    titulo("/placar sob demanda")
+    conexao = preparar_banco()
+    try:
+        caso(conexao, "A/USDT", "sobe", +5.0, "ALTA")
+        with TelegramFalso([frase_bruta(60, "/placar")]) as falso:
+            escuta.uma_rodada(conexao, SegredosFalsos(), CONFIG, espera=1)
+        enviado = falso.parametros("sendMessage").get("text", "")
+        checar("responde ao comando", "SEU PLACAR" in enviado)
+        checar("vai dentro de <pre> para nao desmontar",
+               enviado.startswith("<pre>"))
+    finally:
+        conexao.close()
+
+
 def main() -> int:
     preparar_saida()
     testar_teclado()
@@ -624,11 +836,16 @@ def main() -> int:
     testar_texto_da_pergunta()
     testar_envio_do_quiz()
     testar_comando_quiz()
+    testar_revelacao_depois_do_clique()
     testar_julgamento_do_aluno()
     testar_texto_da_devolutiva()
     testar_casos_chatos_da_devolutiva()
     testar_fila_da_devolutiva()
     testar_quem_fica_de_fora()
+    testar_apuracao_do_placar()
+    testar_texto_do_placar()
+    testar_placar_semanal()
+    testar_comando_placar()
     return resultado()
 
 

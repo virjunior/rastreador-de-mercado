@@ -26,6 +26,33 @@ log = logging.getLogger(__name__)
 
 CHAVE_ULTIMO_QUIZ = "professor.ultimo_quiz"
 
+# Quando contar em que lado o programa apostou
+JUNTO, DEPOIS, NUNCA = "junto", "depois", "nunca"
+
+
+def quando_mostrar_aposta(config: dict) -> str:
+    """Padrao: DEPOIS - a pergunta sai seca e a aposta vem no clique.
+
+    JUNTO ancora a resposta: da para so copiar o programa. NUNCA tira a ancora
+    mas leva junto o conteudo, e a pergunta vira cara ou coroa sem aula
+    nenhuma. DEPOIS fica com as duas coisas ao custo de uma mensagem a mais.
+    """
+    valor = str(buscar(config, "professor.quiz.quando_mostrar_aposta", DEPOIS)).lower()
+    return valor if valor in (JUNTO, DEPOIS, NUNCA) else DEPOIS
+
+
+def _bloco_aposta(alerta: banco_rastreador.AlertaGravado) -> list[str]:
+    """Em que lado o programa apostou e por que."""
+    linha = f"O programa apostou em <b>{escape(alerta.direcao)}</b>"
+    if alerta.score is not None:
+        linha += (f" (score {alerta.score:+.2f}, regra "
+                  f"{escape(alerta.regra_principal or '—')})")
+
+    linhas = [linha + "."]
+    motivos = alerta.detalhes.get("motivos") or []
+    linhas.extend(f"• {escape(str(motivo))}" for motivo in motivos)
+    return linhas
+
 
 # ----------------------------------------------------------------------------
 # Quando perguntar
@@ -115,11 +142,8 @@ def texto(
 ) -> str:
     """A pergunta. O que ela NAO diz importa tanto quanto o que diz.
 
-    Nada aqui pode sugerir o resultado, so o estado do mercado agora e a aposta
-    do programa. `mostrar_aposta_do_programa` existe porque mostrar a aposta
-    ancora a resposta: da para so copiar o programa, e ai o placar do aluno
-    mede outra coisa. Desligando, a comparacao aluno x programa fica honesta -
-    ao custo de a pergunta ficar mais seca.
+    Nada aqui pode sugerir o resultado. A aposta do programa so entra se o
+    config pedir JUNTO; no padrao ela vem depois do clique, em aposta().
     """
     janela = int(buscar(config, "professor.quiz.janela_horas", 24))
     local = alerta.momento.astimezone(fuso_local)
@@ -131,19 +155,9 @@ def texto(
         f"<code>{formato.preco(alerta.preco)}</code>.",
     ]
 
-    if buscar(config, "professor.quiz.mostrar_aposta_do_programa", True):
-        aposta = [f"O programa apostou em <b>{escape(alerta.direcao)}</b>"]
-        if alerta.score is not None:
-            aposta.append(
-                f" (score {alerta.score:+.2f}, regra "
-                f"{escape(alerta.regra_principal or '—')})"
-            )
+    if quando_mostrar_aposta(config) == JUNTO:
         linhas.append("")
-        linhas.append("".join(aposta) + ".")
-
-        motivos = alerta.detalhes.get("motivos") or []
-        if motivos:
-            linhas.extend(f"• {escape(str(motivo))}" for motivo in motivos)
+        linhas.extend(_bloco_aposta(alerta))
 
     linhas += [
         "",
@@ -157,6 +171,27 @@ def texto(
         f"#{alerta.id}</i>",
     ]
     return "\n".join(linhas)
+
+
+def aposta(alerta: banco_rastreador.AlertaGravado, config: dict) -> str | None:
+    """O que o programa achou, revelado DEPOIS do palpite estar guardado.
+
+    E aqui que a aula acontece sem estragar a medida: o palpite ja esta no
+    banco e nao pode mais mudar, entao ver o raciocinio do programa nao
+    contamina nada.
+    """
+    if quando_mostrar_aposta(config) != DEPOIS:
+        return None
+
+    return "\n".join([
+        f"\U0001F440 <b>O que o programa achou</b> — {escape(alerta.ativo)}",
+        "",
+        *_bloco_aposta(alerta),
+        "",
+        "<i>Isso não é o resultado — é só a leitura dele. O placar deste "
+        "programa vive perto de 50%: indicador mostra o que já aconteceu, "
+        "não o que vem.</i>",
+    ])
 
 
 SEM_ALERTA = (

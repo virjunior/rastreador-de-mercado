@@ -138,6 +138,20 @@ def ler(conexao: sqlite3.Connection, palpite_id: int) -> sqlite3.Row | None:
     ).fetchone()
 
 
+def alerta_do_palpite(conexao: sqlite3.Connection, palpite_id: int):
+    """O alerta sobre o qual a pergunta foi feita, ou None.
+
+    None nas perguntas de teste, que nao tem alerta nenhum por tras.
+    """
+    linha = conexao.execute(
+        """SELECT a.* FROM alertas a
+           JOIN palpites p ON p.alerta_id = a.id
+           WHERE p.id = ?""",
+        (palpite_id,),
+    ).fetchone()
+    return banco_rastreador.montar(linha) if linha else None
+
+
 def pendentes_de_resultado(conexao: sqlite3.Connection) -> list[sqlite3.Row]:
     """Palpites respondidos cuja janela ja foi conferida e que ainda nao voltaram.
 
@@ -160,6 +174,26 @@ def pendentes_de_resultado(conexao: sqlite3.Connection) -> list[sqlite3.Row]:
            WHERE p.palpite IS NOT NULL
              AND p.resultado_enviado = 0
            ORDER BY p.momento"""
+    ).fetchall()
+
+
+def respondidos_conferidos(
+    conexao: sqlite3.Connection,
+    desde: datetime | None = None,
+) -> list[sqlite3.Row]:
+    """Todo palpite respondido cuja janela ja foi conferida. E disso que sai o placar."""
+    condicao = "AND p.momento >= ?" if desde else ""
+    parametros = (desde.isoformat(),) if desde else ()
+    return conexao.execute(
+        f"""SELECT p.palpite, p.janela_horas, p.momento,
+                   a.ativo, a.direcao,
+                   c.variacao_pct, c.veredito
+            FROM palpites p
+            JOIN alertas   a ON a.id = p.alerta_id
+            JOIN checagens c ON c.alerta_id = a.id AND c.horas = p.janela_horas
+            WHERE p.palpite IS NOT NULL {condicao}
+            ORDER BY p.momento""",
+        parametros,
     ).fetchall()
 
 

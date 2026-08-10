@@ -9,9 +9,10 @@ from __future__ import annotations
 import logging
 import sqlite3
 
-from professor import banco, botoes, quiz
+from professor import banco, botoes, placar, quiz
 from professor import telegram as conversa
 from professor.config import Segredos
+from rastreador.alertas import formato
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +24,7 @@ AJUDA = (
     "Palpite registrado <b>antes</b> do resultado é o que separa estudar de "
     "achar que sabia depois que já aconteceu.\n\n"
     "<b>/quiz</b> — perguntar agora, sem esperar a hora\n"
+    "<b>/placar</b> — como você está indo, contra o programa e contra o mercado\n"
     "<b>/ajuda</b> — este texto"
 )
 
@@ -42,6 +44,7 @@ AVISO = {
 def _tratar_clique(
     conexao: sqlite3.Connection,
     token: str,
+    config: dict,
     clique: conversa.Clique,
 ) -> None:
     lido = botoes.ler_palpite(clique.dado)
@@ -53,16 +56,27 @@ def _tratar_clique(
     palpite_id, escolha = lido
     situacao = banco.responder(conexao, palpite_id, escolha)
 
-    if situacao == banco.GRAVADO:
-        conversa.confirmar_clique(
-            token, clique.resposta_id, f"Anotado: {botoes.ROTULO[escolha]}."
-        )
-        # Botao respondido some da tela: palpite so vale antes do resultado
-        if clique.mensagem_id:
-            conversa.remover_botoes(token, clique.chat_id, clique.mensagem_id)
-        log.info("Palpite %d: %s", palpite_id, escolha)
-    else:
+    if situacao != banco.GRAVADO:
         conversa.confirmar_clique(token, clique.resposta_id, AVISO[situacao])
+        return
+
+    conversa.confirmar_clique(
+        token, clique.resposta_id, f"Anotado: {botoes.ROTULO[escolha]}."
+    )
+    # Botao respondido some da tela: palpite so vale antes do resultado
+    if clique.mensagem_id:
+        conversa.remover_botoes(token, clique.chat_id, clique.mensagem_id)
+    log.info("Palpite %d: %s", palpite_id, escolha)
+
+    # A aula so pode vir DEPOIS do palpite estar gravado. Antes, ela ancoraria
+    # a resposta: bastaria copiar o programa. Depois, nao contamina nada -
+    # o banco ja nao aceita troca.
+    alerta = banco.alerta_do_palpite(conexao, palpite_id)
+    if alerta is None:
+        return
+    revelacao = quiz.aposta(alerta, config)
+    if revelacao:
+        conversa.enviar(token, clique.chat_id, revelacao)
 
 
 def _tratar_frase(
@@ -80,6 +94,10 @@ def _tratar_frase(
         # Sob demanda nao gasta a pergunta do dia: a marca no banco nao e tocada
         if quiz.perguntar(conexao, token, frase.chat_id, config) is None:
             conversa.enviar(token, frase.chat_id, quiz.SEM_ALERTA)
+    elif comando == "/placar":
+        conversa.enviar(
+            token, frase.chat_id, formato.placar(placar.texto(conexao, config))
+        )
     else:
         conversa.enviar(token, frase.chat_id, NAO_ENTENDI)
 
@@ -102,7 +120,7 @@ def uma_rodada(
     for evento in eventos:
         try:
             if isinstance(evento, conversa.Clique):
-                _tratar_clique(conexao, token, evento)
+                _tratar_clique(conexao, token, config, evento)
             else:
                 _tratar_frase(conexao, token, config, evento)
         except Exception:

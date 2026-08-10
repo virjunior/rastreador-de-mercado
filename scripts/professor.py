@@ -23,10 +23,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from professor import banco, devolutiva, escuta, quiz  # noqa: E402
+from professor import banco, devolutiva, escuta, placar, quiz  # noqa: E402
+from rastreador.alertas import formato  # noqa: E402
 from professor import telegram as conversa  # noqa: E402
 from professor.config import carregar_segredos  # noqa: E402
-from rastreador.config import carregar, configurar_log  # noqa: E402
+from rastreador.config import buscar, carregar, configurar_log  # noqa: E402
 
 log = logging.getLogger("professor")
 
@@ -79,6 +80,21 @@ def _resultados(conexao, segredos, config) -> None:
         print(f"{datetime.now():%H:%M:%S}  {quantos} resultado(s) entregue(s)")
 
 
+def _placar_semanal(conexao, segredos, config) -> None:
+    """Manda o placar do aluno se o da semana ainda nao saiu."""
+    agora = datetime.now(timezone.utc)
+    if not placar.deve_enviar(conexao, config, agora):
+        return
+
+    dias = int(buscar(config, "professor.placar.dias", 7))
+    texto = formato.placar(placar.texto(conexao, config, dias))
+    if conversa.enviar(segredos.token, segredos.chat_id, texto) is None:
+        return  # tenta de novo na volta seguinte
+
+    placar.marcar_enviado(conexao, config, agora)
+    print(f"{datetime.now():%H:%M:%S}  placar do aluno enviado")
+
+
 def main() -> int:
     args = argumentos()
     config = carregar()
@@ -110,6 +126,7 @@ def main() -> int:
                 quantos = escuta.uma_rodada(conexao, segredos, config, args.espera)
                 _quiz_do_dia(conexao, segredos, config)
                 _resultados(conexao, segredos, config)
+                _placar_semanal(conexao, segredos, config)
             except conversa.ConflitoDeEscuta as erro:
                 print(f"\n!! {erro}")
                 return 1

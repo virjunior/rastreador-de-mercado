@@ -9,6 +9,7 @@ venda, e o rodape do alerta de moeda nova diz isso com todas as letras.
 
 from __future__ import annotations
 
+import math
 from datetime import timezone, tzinfo
 from html import escape
 
@@ -17,6 +18,9 @@ from rastreador.historico import banco
 
 SETA = {"ALTA": "\U0001F53A", "BAIXA": "\U0001F53B"}  # triangulo para cima / para baixo
 
+ALGARISMOS = 4                # numeros significativos abaixo de 1
+MENOR_EM_DECIMAL = 1e-8       # abaixo disso a forma decimal passa de 11 casas
+
 
 def preco(valor: float) -> str:
     """Cripto barata precisa de mais casas: 0.0027 nao pode virar 0.00.
@@ -24,12 +28,23 @@ def preco(valor: float) -> str:
     Publica: o quiz do professor mostra o mesmo preco do alerta, e escrever
     isso duas vezes e como as duas implementacoes das regras - uma hora as
     duas divergem e ninguem percebe.
+
+    Abaixo de 1 as casas saem do expoente, para dar sempre ALGARISMOS
+    significativos. A versao antiga usava 8 casas fixas com rstrip("0"), que
+    tinha dois defeitos: 0.50 virava "0.5" (inconsistente com as 4 casas de
+    quem passa de 1) e qualquer preco menor que 1e-8 - existem, a descoberta
+    varre moedas de market cap baixo - virava a string quebrada "0.", porque
+    o rstrip comia os oito zeros e deixava so o ponto.
     """
     if valor >= 100:
         return f"{valor:,.2f}"
-    if valor >= 1:
+    if valor >= 1 or valor <= 0:
         return f"{valor:.4f}"
-    return f"{valor:.8f}".rstrip("0")
+    if valor < MENOR_EM_DECIMAL:
+        # 12 casas ou mais ninguem conta na tela: 1.000e-09 se le melhor
+        return f"{valor:.{ALGARISMOS - 1}e}"
+    casas = ALGARISMOS - 1 - math.floor(math.log10(valor))
+    return f"{valor:.{casas}f}"
 
 
 def _carimbo(registro: banco.AlertaGravado, fuso: tzinfo) -> str:

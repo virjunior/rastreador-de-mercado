@@ -58,6 +58,27 @@ def testar_silencio() -> None:
            filtro.em_silencio(desligado, utc(2026, 8, 11, 3)), False)
 
 
+def testar_preco() -> None:
+    titulo("preco: 4 algarismos significativos, nunca uma string quebrada")
+    for rotulo, valor, esperado in [
+        ("acima de 100 leva separador de milhar", 64231.5, "64,231.50"),
+        ("entre 1 e 100 sai com 4 casas", 3.3081, "3.3081"),
+        ("abaixo de 1 mantem os significativos", 0.00002731, "0.00002731"),
+        ("meio dolar nao encolhe para 0.5", 0.50, "0.5000"),
+        ("um decimo nao encolhe para 0.1", 0.10, "0.1000"),
+        ("token de fracao de centavo", 0.047, "0.04700"),
+        ("no limite da forma decimal", 1e-8, "0.00000001000"),
+        ("abaixo do limite vira cientifica", 0.000000001, "1.000e-09"),
+        ("preco zero nao quebra", 0.0, "0.0000"),
+    ]:
+        checar(rotulo, formato.preco(valor), esperado)
+
+    # O defeito original: rstrip("0") em "0.00000000" deixava so o ponto
+    for valor in [0.0, 1e-12, 1e-9, 1e-8, 0.10, 0.50, 0.00002731, 3.5, 1e9]:
+        checar(f"{valor:g} nao termina em ponto",
+               formato.preco(valor).endswith("."), False)
+
+
 def testar_formato() -> None:
     titulo("formato das mensagens")
     sinal = banco.AlertaGravado(
@@ -155,6 +176,7 @@ def testar_fila() -> None:
 def main() -> int:
     preparar_saida()
     testar_silencio()
+    testar_preco()
     testar_formato()
     testar_fatiamento()
     testar_fila()

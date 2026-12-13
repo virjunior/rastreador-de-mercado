@@ -25,3 +25,7 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# Anotacoes de trabalho com o Claude: ficam so no PC
+CLAUDE.md
+.claude/
